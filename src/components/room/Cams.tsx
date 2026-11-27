@@ -17,7 +17,7 @@ const VDO = "https://vdo.ninja/";
 const CAM_PREF = "dgi_cam";
 
 function pushUrl(id: string) {
-  return `${VDO}?push=${id}&webcam&autostart&ad=0&q=2&cleanoutput&hidemenu&chroma=000000&cover&label=quiz`;
+  return `${VDO}?push=${id}&webcam&autostart&ad=0&q=2&mvb=600&cleanoutput&hidemenu&chroma=000000&cover&label=quiz`;
 }
 
 function viewUrl(id: string) {

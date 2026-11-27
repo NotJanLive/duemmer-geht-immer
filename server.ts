@@ -85,6 +85,9 @@ function reply<T>(cb: unknown, value: T) {
   if (typeof cb === 'function') cb(value);
 }
 
+// A stray promise rejection must not end the live show (it only lives in memory).
+process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err));
+
 app().catch((err) => {
   console.error(err);
   process.exit(1);
@@ -258,12 +261,12 @@ async function app() {
       if (applyPlayerAction(show.game, userId!, action)) broadcast(io, show);
     }));
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', safe('disconnect', () => {
       const show = current();
       if (!show) return;
       detachSocket(show, socket.id);
       broadcast(io, show);
-    });
+    }));
   });
 
   // HOST=127.0.0.1 keeps a test server off the network.

@@ -77,6 +77,10 @@ export interface Game {
   finaleStartedAt: number | null;
   randomCount: number | null;
   drawStartedAt: number | null;
+  // Turn order of the current round (player ids). Every round gets a fresh
+  // shuffle, so the easy first answer does not always go to the same person.
+  turnOrder: string[];
+  lastStarterId: string | null;
   // For the stats: points per finished mode and counters per player.
   modePoints: Partial<Record<Mode, Record<string, number>>>;
   tally: Record<string, Tally>;
@@ -104,12 +108,19 @@ export function createGame(): Game {
     drawStartedAt: null,
     modePoints: {},
     tally: {},
+    turnOrder: [],
+    lastStarterId: null,
   };
 }
 
-// Turn order is alphabetical, like the original game.
+// Turn order of the current round. Players missing from it (should not
+// happen, joins are lobby only) go to the end.
 function turnOrder(game: Game): Player[] {
-  return [...game.players].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const rank = (p: Player) => {
+    const i = game.turnOrder.indexOf(p.id);
+    return i === -1 ? Infinity : i;
+  };
+  return [...game.players].sort((a, b) => rank(a) - rank(b));
 }
 
 // Next player after `currentId` that passes `eligible`. Connected players are
@@ -120,6 +131,22 @@ function nextPlayerId(game: Game, currentId: string | null, eligible: (p: Player
   const after = [...order.slice(start + 1), ...order.slice(0, start + 1)];
   const candidates = after.filter(eligible);
   return (candidates.find((p) => p.connected) ?? candidates[0])?.id ?? null;
+}
+
+// A new round: shuffle a fresh turn order and return who opens it. The
+// starter is online if anyone is, and not the previous round's starter.
+function roundStarter(game: Game): string | null {
+  const order = shuffle(game.players);
+  const online = order.filter((p) => p.connected);
+  const pool = online.length ? online : order;
+  const first = pool.find((p) => p.id !== game.lastStarterId) ?? pool[0];
+  if (first) {
+    order.splice(order.indexOf(first), 1);
+    order.unshift(first);
+  }
+  game.turnOrder = order.map((p) => p.id);
+  game.lastStarterId = first?.id ?? null;
+  return game.lastStarterId;
 }
 
 function findPlayer(game: Game, id: string): Player | undefined {
@@ -139,8 +166,9 @@ function shuffle<T>(items: T[]): T[] {
 
 function setupMode(game: Game, mode: Mode) {
   const settings = getPool().settings;
-  const order = turnOrder(game);
-  const starter = (round: number) => order[round % Math.max(order.length, 1)]?.id ?? null;
+  // Only the first round gets its starter now, later rounds get theirs (and
+  // a new order) when they begin.
+  const starter = (round: number) => (round === 0 ? roundStarter(game) : null);
 
   switch (mode) {
     case 'lastManStanding':
@@ -445,6 +473,7 @@ function lmsAction(game: Game, lms: LmsState, action: HostAction): boolean {
       round.scored = true;
       syncLmsPoints(game, round, lms.pointsPerPlace);
       lms.roundIndex++;
+      lms.rounds[lms.roundIndex].currentPlayerId = roundStarter(game);
       return true;
     }
   }
@@ -511,6 +540,7 @@ function holAction(game: Game, hol: HolState, action: HostAction): boolean {
       if (hol.roundIndex >= hol.rounds.length - 1) return false;
       hol.roundIndex++;
       for (const p of game.players) hol.lives[p.id] = HOL_MAX_LIVES;
+      hol.rounds[hol.roundIndex].currentPlayerId = roundStarter(game);
       return true;
     }
   }
