@@ -22,7 +22,7 @@ export function useShow({ join = false, overlayKey }: { join?: boolean; overlayK
           return;
         }
         wantJoin = false; // joined once; later reconnects keep the seat anyway
-        set({ status: 'online', role: r.role ?? null, playerId: r.playerId ?? null, closedMessage: null });
+        set({ status: 'online', role: r.role ?? null, playerId: r.playerId ?? null, closedMessage: null, entered: useRoomStore.getState().entered + 1 });
       });
     };
     const onDisconnect = () => set({ status: 'offline' });
@@ -50,6 +50,7 @@ export function useShow({ join = false, overlayKey }: { join?: boolean; overlayK
     socket.on('state', onState);
     socket.on('live', onLive);
     socket.on('closed', onClosed);
+    socket.on('restored', onConnect);
     socket.on('connect_error', onError);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
@@ -63,6 +64,7 @@ export function useShow({ join = false, overlayKey }: { join?: boolean; overlayK
       socket.off('state', onState);
       socket.off('live', onLive);
       socket.off('closed', onClosed);
+      socket.off('restored', onConnect);
       socket.off('connect_error', onError);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);

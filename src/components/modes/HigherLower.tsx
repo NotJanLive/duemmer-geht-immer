@@ -148,7 +148,9 @@ export default function HigherLower() {
         </Panel>
       )}
 
-      <Panel className="stripe flex min-h-40 flex-col p-3 pt-4 lg:min-h-32 lg:flex-1">
+      {/* Host: the correct order sits beside the scale, so the scale keeps the full height. */}
+      <div className="flex min-h-40 flex-col gap-3 lg:min-h-32 lg:flex-1 lg:flex-row">
+      <Panel className="stripe flex min-h-40 flex-col p-3 pt-4 lg:min-h-0 lg:min-w-0 lg:flex-1">
         <ScaleEnd icon={<ArrowUp />} text="Niedrigster Wert" />
         {/* Fixed height: a long scale scrolls inside, the page does not. */}
         <ol ref={listRef} className="scrollbar-thin my-1.5 max-h-[50vh] min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 lg:max-h-none">
@@ -185,17 +187,27 @@ export default function HigherLower() {
       </Panel>
 
       {isHost && (
-        <Panel className="p-3">
+        <Panel className="flex flex-col p-3 lg:min-h-0 lg:w-80 lg:shrink-0">
           <PanelTitle className="mb-2">Richtige Reihenfolge</PanelTitle>
-          <div className="flex flex-wrap gap-1.5">
+          <ol className="scrollbar-thin flex flex-wrap gap-1.5 lg:min-h-0 lg:flex-1 lg:flex-col lg:flex-nowrap lg:gap-1 lg:overflow-y-auto lg:pr-1">
             {solution.map((item, i) => (
-              <span key={item.id} className={cn("rounded-lg border px-2.5 py-1 font-mono text-sm", item.placed ? "border-green-500 bg-green-600 text-white" : "border-line bg-surface text-faint")}>
-                {i + 1}. {item.label}
-              </span>
+              <li
+                key={item.id}
+                className={cn(
+                  "flex shrink-0 items-baseline gap-2 rounded-lg border px-2.5 py-1 font-mono text-sm",
+                  item.placed ? "border-green-500 bg-green-600 text-white" : "border-line bg-surface text-faint",
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  {i + 1}. {item.label}
+                </span>
+                <span className="hidden shrink-0 tabular-nums opacity-80 lg:inline">{formatValue(item.value)}</span>
+              </li>
             ))}
-          </div>
+          </ol>
         </Panel>
       )}
+      </div>
     </ModeLayout>
   );
 }

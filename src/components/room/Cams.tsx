@@ -53,12 +53,14 @@ const CamFrame = memo(function CamFrame({ src, title }: { src: string; title: st
 
 function Avatar({ name, avatar }: { name: string; avatar: string | null }) {
   return (
-    <div className="absolute inset-0 grid place-items-center bg-gradient-to-b from-zinc-800 to-zinc-950">
+    // Flex (not grid) so h-1/2 is half the tile; the bottom padding keeps the
+    // circle clear of the name pill on small phone tiles.
+    <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-zinc-800 to-zinc-950 pb-6 sm:pb-7">
       {avatar ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={avatar} alt="" className="aspect-square h-1/2 rounded-full object-cover opacity-80" />
+        <img src={avatar} alt="" className="aspect-square h-3/5 rounded-full object-cover opacity-80" />
       ) : (
-        <span className="headline grid aspect-square h-1/2 place-items-center rounded-full bg-zinc-800 text-3xl text-faint">{name.slice(0, 1)}</span>
+        <span className="headline grid aspect-square h-3/5 place-items-center rounded-full bg-zinc-800 text-xl text-faint sm:text-3xl">{name.slice(0, 1)}</span>
       )}
     </div>
   );
@@ -117,12 +119,13 @@ interface TileProps {
   tone?: "good" | "bad" | null;
   dimmed?: boolean;
   tag?: React.ReactNode;
+  order?: number;
 }
 
 // Schmobin style: the video fills the tile, only the points top left and the
 // name pill at the bottom (with the mode's tag: lock, check, hearts). The
 // border colour shows turn, right and wrong.
-function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online = true, turn, tone, dimmed, tag }: TileProps) {
+function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online = true, turn, tone, dimmed, tag, order }: TileProps) {
   const bad = tone === "bad" || dimmed;
   const accent = bad ? "bad" : turn ? "turn" : tone === "good" ? "good" : host ? "host" : "idle";
   const border = {
@@ -144,9 +147,13 @@ function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online =
     <div
       className={cn(
         "relative aspect-video w-40 shrink-0 overflow-hidden rounded-xl border-2 bg-zinc-950 transition-colors",
-        "sm:aspect-auto sm:h-full sm:w-auto sm:max-w-[calc(var(--cam-h)*16/9)] sm:min-w-0 sm:flex-1",
+        "sm:aspect-auto sm:h-full sm:w-auto sm:max-w-[calc(var(--cam-h)*16/9)] sm:min-w-(--tile-min) sm:flex-1",
+        host && "sticky left-0 z-10 shadow-[0.5rem_0_0_0_#000]",
         border,
       )}
+      style={{ order }}
+      data-turn={turn || undefined}
+      data-host={host || undefined}
     >
       <Avatar name={name} avatar={avatar} />
       {camOn && <CamFrame src={self ? pushUrl(cam) : viewUrl(cam)} title={`Kamera ${name}`} />}
@@ -182,7 +189,13 @@ function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online =
 
 type TileData = TileProps & { key: string };
 
-// Everyone's tile: the host first, then the players alphabetically.
+// Tiles that fit next to each other before the row scrolls (host included).
+const ROW_TILES = 8;
+
+// Everyone's tile: the host first, then the players in the order they play
+// this round (alphabetically before the first round). The array keeps the
+// join order, the position comes from `order` (CSS): moving an iframe in the
+// DOM would reload the camera.
 function useTiles(overlay: boolean): TileData[] | null {
   const state = useRoomStore((s) => s.state);
   const role = useRoomStore((s) => s.role);
@@ -192,16 +205,17 @@ function useTiles(overlay: boolean): TileData[] | null {
 
   const seated = role === "host" || role === "player";
   const status = useRoomStore((s) => s.status);
+  const entered = useRoomStore((s) => s.entered);
   const isHost = !overlay && role === "host";
   const now = useServerNow(!!state?.geo?.revealed && state.geo.revealedAt !== null, 100);
 
   const showId = state?.showId ?? "";
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setCamOn(showId ? readPref(showId) : false), [showId]);
-  // Tell the server after every (re)connect whether this tab publishes.
+  // Tell the server after every (re)connect or re-enter whether this tab publishes.
   useEffect(() => {
     if (!overlay && seated && status === "online") getSocket().emit("cam", camOn);
-  }, [overlay, seated, status, camOn]);
+  }, [overlay, seated, status, camOn, entered]);
 
   if (!state) return null;
   const toggle = () => {
@@ -209,7 +223,12 @@ function useTiles(overlay: boolean): TileData[] | null {
     setCamOn(!camOn);
   };
   const host: ShowHost = state.host;
-  const players: Player[] = [...state.players].sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const players: Player[] = state.players;
+  const rank = new Map(state.turnOrder.map((id, i) => [id, i]));
+  const sorted = [...players].sort(
+    (a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || a.name.localeCompare(b.name, "de"),
+  );
+  const position = new Map(sorted.map((p, i) => [p.id, i + 1]));
   const showPoints = state.screen !== "lobby" && state.screen !== "finale";
   // During the Wo liegt das? reveal the new points wait for each player's line.
   const geo = state.screen === "geo" && state.geo ? geoTimeline(state, now) : null;
@@ -217,6 +236,7 @@ function useTiles(overlay: boolean): TileData[] | null {
   return [
     {
       key: `host-${host.id}`,
+      order: 0,
       name: host.name,
       avatar: host.avatar,
       cam: host.cam,
@@ -228,6 +248,7 @@ function useTiles(overlay: boolean): TileData[] | null {
     },
     ...players.map((p) => ({
       key: p.id,
+      order: position.get(p.id) ?? 0,
       name: p.name,
       avatar: p.avatar,
       cam: p.cam,
@@ -249,12 +270,49 @@ function useTiles(overlay: boolean): TileData[] | null {
 // at 16:9, with many they get narrower and the video is cropped to fill them.
 export function CamRow({ overlay = false }: { overlay?: boolean }) {
   const tiles = useTiles(overlay);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const turnKey = tiles?.find((t) => t.turn)?.key ?? null;
+  const orderKey = tiles?.map((t) => `${t.key}:${t.order}`).join() ?? "";
+  // Set when the person scrolls the row themselves (wheel, touch, scrollbar).
+  const scrolledByHand = useRef(false);
+  // With more tiles than fit, the row scrolls (also on OBS). When whoever is up
+  // is hidden, or the person scrolled by hand since the last turn, it slides
+  // so they sit right next to the pinned host tile and the following players
+  // come after them.
+  useEffect(() => {
+    const row = rowRef.current;
+    const tile = row?.querySelector<HTMLElement>("[data-turn]");
+    if (!row || !tile || row.scrollWidth <= row.clientWidth) return;
+    const host = row.querySelector<HTMLElement>("[data-host]");
+    const box = row.getBoundingClientRect();
+    const t = tile.getBoundingClientRect();
+    const start = host ? host.getBoundingClientRect().right + 8 : box.left;
+    const visible = t.left >= start - 1 && t.right <= box.right + 1;
+    if (visible && !scrolledByHand.current) return;
+    scrolledByHand.current = false;
+    row.scrollBy({ left: t.left - start, behavior: "smooth" });
+  }, [turnKey, orderKey]);
+  const byHand = () => {
+    scrolledByHand.current = true;
+  };
   if (!tiles) return null;
   return (
-    <div className={cn("border-t border-line bg-black/90", overlay ? "px-4 py-3" : "px-3 py-2")}>
+    <div className={cn("@container border-t border-line bg-black/90", overlay ? "px-4 py-3" : "px-3 py-2")}>
       <div
-        className="mx-auto flex gap-2 overflow-x-auto sm:h-(--cam-h) sm:justify-center sm:overflow-visible"
-        style={{ "--cam-h": "clamp(130px, 23vh, 260px)" } as React.CSSProperties}
+        ref={rowRef}
+        onWheel={byHand}
+        onTouchStart={byHand}
+        onPointerDown={byHand}
+        className={cn(
+          "relative mx-auto flex gap-2 overflow-x-auto overflow-y-hidden sm:h-(--cam-h) sm:justify-center-safe",
+          overlay ? "[scrollbar-width:none]" : "[scrollbar-width:thin] [scrollbar-color:#3f3f46_transparent]",
+        )}
+        style={
+          {
+            "--cam-h": "clamp(130px, 23vh, 260px)",
+            "--tile-min": `calc((100cqw - ${ROW_TILES - 1} * 0.5rem) / ${ROW_TILES})`,
+          } as React.CSSProperties
+        }
       >
         {tiles.map(({ key, ...t }) => (
           <Tile key={key} {...t} />

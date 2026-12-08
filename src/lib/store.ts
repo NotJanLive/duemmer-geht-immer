@@ -12,6 +12,7 @@ interface RoomStore {
   clockOffset: number; // server time minus local time
   closedMessage: string | null;
   live: LiveInfo | null;
+  entered: number; // counts successful enters (cams report again after each)
 }
 
 export const useRoomStore = create<RoomStore>(() => ({
@@ -22,6 +23,7 @@ export const useRoomStore = create<RoomStore>(() => ({
   clockOffset: 0,
   closedMessage: null,
   live: null,
+  entered: 0,
 }));
 
 export const useGame = () => useRoomStore((s) => s.state!);

@@ -37,6 +37,23 @@ export function createShow(host: UserRecord): Show {
   return live;
 }
 
+// Puts a show from the backup live, replacing whatever runs now. Sockets
+// attach again through `enter`.
+export function adoptShow(data: { id: string; host: ShowHost; startedAt: number; game: Game }): Show {
+  live = {
+    id: data.id,
+    host: data.host,
+    hostSockets: new Set(),
+    playerSockets: new Map(),
+    viewerSockets: new Set(),
+    game: data.game,
+    startedAt: data.startedAt,
+    recorded: null,
+    awardTimer: null,
+  };
+  return live;
+}
+
 export function endShow() {
   live = null;
 }
@@ -155,6 +172,7 @@ export function hostView(show: Show): GameState {
     song: game.song?.current ?? null,
     jeo: game.jeo,
     finaleStartedAt: game.finaleStartedAt,
+    turnOrder: game.turnOrder,
     serverTime: Date.now(),
   };
 }

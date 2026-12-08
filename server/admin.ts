@@ -3,6 +3,8 @@ import { IncomingMessage, ServerResponse } from 'http';
 import { POOL_MODES, PoolContent, PoolMode } from '../src/types/pool';
 import { saveImage } from './media';
 import { isHostRequest } from './auth';
+import { backupInfo, restoreBackup } from './backup';
+import { getLive } from './show';
 import { addEntries, getPool, isPoolMode, removeEntries, resetPlayed, savePool, updateEntry, updateSettings, validate } from './pool';
 
 // JSON API for /admin. Only the person with ADMIN_PASSWORD gets in. Without
@@ -192,6 +194,15 @@ export async function handleAdmin(req: IncomingMessage, res: ServerResponse) {
     if (id && method === 'DELETE') {
       return removeEntries(mode, [id]) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Nicht gefunden' });
     }
+  }
+
+  // GET /backup: the stored show (newest round start). POST /backup/restore
+  // puts it live again, replacing a running show.
+  if (parts[0] === 'backup' && !parts[1] && method === 'GET') {
+    return send(res, 200, { backup: backupInfo(getLive()?.id ?? null) });
+  }
+  if (parts[0] === 'backup' && parts[1] === 'restore' && method === 'POST') {
+    return restoreBackup() ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Kein Backup vorhanden' });
   }
 
   // POST /reset/:mode  { ids?: [...] } sets play stats back to "never played"

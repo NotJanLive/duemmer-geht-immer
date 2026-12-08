@@ -7,13 +7,15 @@ import { handleAdmin, isAdminRequest } from './server/admin';
 import { handleApi, isApiRequest } from './server/api';
 import { handleAuth, isAuthRequest, overlayKey, userIdFromCookie } from './server/auth';
 import { handleInteraction, isInteractionRequest, setupBot } from './server/bot';
-import { getUser } from './server/db';
+import { getShow, getUser, removeShow } from './server/db';
+import { loadBackup, onRestore, roundKey, saveBackup } from './server/backup';
 import { awardWinners, isHostId, loadGuildOwner } from './server/discord';
 import { isMediaRequest, serveMedia } from './server/media';
 import { getPool } from './server/pool';
 import { finaleDurationMs, recordShow } from './server/record';
 import {
   Show,
+  adoptShow,
   attachPlayerSocket,
   createShow,
   detachSocket,
@@ -165,6 +167,23 @@ async function app() {
     io.emit('live', liveInfo());
   }
 
+  // Admin page: jump back to the backup. Every open tab enters again.
+  onRestore(() => {
+    const data = loadBackup();
+    if (!data) return false;
+    const old = getLive();
+    if (old?.awardTimer) clearTimeout(old.awardTimer);
+    for (const socket of io.sockets.sockets.values()) leaveChannels(socket);
+    const show = adoptShow(data);
+    const record = getShow(show.id);
+    if (record && show.game.screen === 'finale') show.recorded = record;
+    else if (record) removeShow(show.id);
+    console.log(`Show ${show.id} restored from the backup (${show.game.screen})`);
+    io.emit('restored');
+    io.emit('live', liveInfo());
+    return true;
+  });
+
   io.on('connection', (socket: GameSocket) => {
     const userId = socket.data.userId;
     const isHost = !!userId && isHostId(userId);
@@ -245,7 +264,10 @@ async function app() {
         broadcast(io, show);
         return;
       }
+      const keyBefore = roundKey(show.game);
       if (!applyHostAction(show.game, action)) return;
+      const key = roundKey(show.game);
+      if (key && key !== keyBefore) saveBackup(show);
 
       if (show.game.screen === 'finale' && !show.recorded) show.recorded = recordShow(show);
       if (action.type === 'finale.start' && show.recorded && !show.recorded.awarded && !show.awardTimer) {

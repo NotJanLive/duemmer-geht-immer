@@ -293,6 +293,7 @@ export interface GameState {
   song: SongState | null;
   jeo: JeoState | null;
   finaleStartedAt: number | null;
+  turnOrder: string[]; // player ids in the order the current round is played
   serverTime: number;
 }
 
@@ -364,6 +365,7 @@ export interface ServerToClientEvents {
   state: (state: GameState) => void;
   live: (info: LiveInfo) => void;
   closed: (message: string) => void;
+  restored: () => void; // a show came back from the backup: enter again
 }
 
 export interface ClientToServerEvents {

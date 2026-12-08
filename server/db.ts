@@ -85,10 +85,22 @@ export function getUser(id: string): UserRecord | undefined {
   return load().users[id];
 }
 
+// A show restored from the backup can reach the finale again: its record
+// is replaced, never counted twice.
 export function addShow(show: ShowRecord) {
   const d = load();
+  d.shows = d.shows.filter((s) => s.id !== show.id);
   d.shows.push(show);
   save();
+}
+
+// Jumping back before the finale takes the finished show out of the stats
+// until it is finished again.
+export function removeShow(id: string) {
+  const d = load();
+  const before = d.shows.length;
+  d.shows = d.shows.filter((s) => s.id !== id);
+  if (d.shows.length !== before) save();
 }
 
 export function markAwarded(showId: string) {

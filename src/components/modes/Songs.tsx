@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, AudioLines, Check, Eye, Lock, Pause, Play, SkipForward, Volume2, X } from "lucide-react";
+import { ArrowRight, AudioLines, Check, Eye, FastForward, Lock, Pause, Play, SkipForward, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGame, useRoomStore } from "@/lib/store";
 import { hostAction, playerAction } from "@/lib/socket";
@@ -145,7 +145,7 @@ export default function Songs() {
           tone={(p) => (song.revealed ? (song.guesses[p.id]?.correct ? "good" : "bad") : null)}
           tag={(p) => {
             const g = song.guesses[p.id];
-            if (!g) return null;
+            if (!g) return !song.revealed && song.extend.includes(p.id) ? <FastForward className="size-3.5" strokeWidth={3} /> : null;
             if (song.revealed) return g.correct ? <Check className="size-3.5" strokeWidth={3} /> : <X className="size-3.5" strokeWidth={3} />;
             return <span className="inline-flex items-center gap-0.5"><Lock className="size-3" strokeWidth={3} />{stageLabel(g.stage)}</span>;
           }}
@@ -157,7 +157,7 @@ export default function Songs() {
           <>
             <Button variant="secondary" disabled={song.stage >= SONG_STAGES.length - 1} onClick={() => hostAction({ type: "song.stage" })}>
               <SkipForward /> {song.stage < SONG_STAGES.length - 1 ? `Länger: ${stageLabel(song.stage + 1)}` : "Längste Stufe"}
-              {song.extend.length > 0 && <span className="ml-1 rounded-full bg-yellow-500 px-1.5 text-black">{song.extend.length}</span>}
+              {song.extend.length > 0 && <ExtendAvatars players={game.players.filter((p) => song.extend.includes(p.id))} />}
             </Button>
             <Button
               disabled={!canReveal}
@@ -416,12 +416,13 @@ function Answers({ song, players, meId, isHost }: { song: SongState; players: Pl
         const g = song.guesses[p.id];
         const showSong = !!g && (song.revealed || isHost || p.id === meId) && !!g.title;
         const right = song.revealed ? !!g?.correct : null;
+        const longer = !song.revealed && song.extend.includes(p.id);
         return (
           <div
             key={p.id}
             className={cn(
               "flex items-center gap-3 rounded-xl border px-3 py-2 transition-colors",
-              right === true ? "animate-pop border-green-500/60 bg-green-950/40" : right === false ? "animate-pop border-red-900/60 bg-red-950/30" : g ? "border-accent/40 bg-accent-soft" : "border-line bg-surface/60",
+              right === true ? "animate-pop border-green-500/60 bg-green-950/40" : right === false ? "animate-pop border-red-900/60 bg-red-950/30" : g ? "border-accent/40 bg-accent-soft" : longer ? "border-yellow-500/60 bg-yellow-500/5" : "border-line bg-surface/60",
             )}
           >
             <Avatar name={p.name} src={p.avatar} className="size-9" />
@@ -444,10 +445,28 @@ function Answers({ song, players, meId, isHost }: { song: SongState; players: Pl
             )}
             {right === true && <span className="headline shrink-0 text-xl text-green-400">+{g!.points}</span>}
             {right === false && <X className="size-5 shrink-0 text-red-500" strokeWidth={3} />}
+            {longer && (
+              <span className="flex shrink-0 animate-pop items-center gap-1 rounded-full bg-yellow-500 px-2 py-0.5 text-xs font-extrabold uppercase text-black">
+                <FastForward className="size-3.5" strokeWidth={3} /> Länger
+              </span>
+            )}
             {right === null && g && <Lock className="size-4 shrink-0 text-accent-light" />}
           </div>
         );
       })}
     </div>
+  );
+}
+
+// Who asked for a longer snippet, as overlapping avatars on the host's button.
+function ExtendAvatars({ players }: { players: Player[] }) {
+  const shown = players.slice(0, 5);
+  return (
+    <span className="ml-1 flex items-center" title={players.map((p) => p.name).join(", ")}>
+      {shown.map((p) => (
+        <Avatar key={p.id} name={p.name} src={p.avatar} className="-ml-1.5 size-6 text-[11px] ring-2 ring-yellow-500 first:ml-0" />
+      ))}
+      {players.length > shown.length && <span className="ml-1 rounded-full bg-yellow-500 px-1.5 text-xs text-black">+{players.length - shown.length}</span>}
+    </span>
   );
 }
