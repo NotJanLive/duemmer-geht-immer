@@ -134,7 +134,7 @@ export interface SongContent {
 
 // Snippet lengths in seconds and what a right guess at that stage is worth.
 export const SONG_STAGES = [0.2, 0.5, 1, 3, 5];
-export const SONG_POINTS = [5, 4, 3, 2, 1];
+export const SONG_POINTS = [10, 8, 6, 4, 2];
 export const SONG_PREVIEW_SECONDS = 30;
 
 export const ITUNES_PREVIEW = /^https:\/\/audio-ssl\.itunes\.apple\.com\/itunes-assets\/[\w/.-]+\.m4a$/;
