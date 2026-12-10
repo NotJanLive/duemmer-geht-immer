@@ -8,7 +8,7 @@ import { ApiError, api } from "@/lib/adminApi";
 import { cn } from "@/lib/utils";
 import { SCREEN_LABELS } from "@/types/game";
 import { BackupInfo } from "@/types/backup";
-import { POOL_MODES, PoolContent, PoolData, PoolEntry, PoolMode, PoolSettings, WWM_MAX_POINTS, WWM_PER_LEVEL, WWM_QUESTIONS } from "@/types/pool";
+import { POOL_MODES, PoolContent, PoolData, PoolEntry, PoolMode, PoolSettings, SONG_POINTS, SONG_STAGES, WWM_MAX_POINTS, WWM_PER_LEVEL, WWM_QUESTIONS } from "@/types/pool";
 import { EMPTY, GeoEditor, HolEditor, JeoEditor, LmsEditor, PicEditor, SongEditor, WwmEditor, contentOf, entryDetail, entryTitle } from "@/components/admin/Editors";
 import { Field, PointsPill, Select, TextArea, TextInput } from "@/components/admin/fields";
 
@@ -384,7 +384,7 @@ const SECTIONS: { title: string; note?: string; numbers: { key: NumberKey; label
       { key: "songRounds", label: "Runden", hint: "Kategorien pro Show" },
       { key: "songPerRound", label: "Songs pro Runde", hint: "" },
     ],
-    note: "Stufen fest: 0,2 s = 5, 0,5 s = 4, 1 s = 3, 3 s = 2, 5 s = 1 Punkt.",
+    note: `Stufen fest: ${SONG_STAGES.map((sec, i) => `${String(sec).replace(".", ",")} s = ${SONG_POINTS[i]}`).join(", ")} Punkte.`,
   },
   {
     title: "Jeopardy",
