@@ -1,13 +1,14 @@
 "use client";
 
 import { ChangeEvent, FormEvent, ReactNode, useState } from "react";
-import { ImagePlus, MapPin, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, ImagePlus, Loader2, MapPin, Plus, Search, Wand2, X } from "lucide-react";
 import PlaceMap from "./PlaceMap";
 import { Button, Panel } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { GeoContent, HolContent, JeoContent, LmsContent, MAPS, MapId, PICTURE_KINDS, PicContent, PictureKind, PoolContent, PoolMode, SONG_PREVIEW_SECONDS, SongContent, WWM_MAX_POINTS, WwmContent } from "@/types/pool";
 import { SongSearch } from "@/components/SongSearch";
 import { playSnippet, stopSong, unlockSongAudio } from "@/lib/songAudio";
+import { StartCheck, checkStart, findStart } from "@/lib/songStart";
 import { Field, Select, TextArea, TextInput } from "./fields";
 
 export const EMPTY: { [M in PoolMode]: PoolContent[M] } = {
@@ -504,22 +505,86 @@ export function PicEditor({ initial, isNew, onSave, ...rest }: EditorProps<"pict
 
 // Songrätsel: songs come from the iTunes search. The start point decides which
 // part of the 30 s preview the snippets play; the play button tries 5 s of it.
+// "Auto" measures the preview and jumps to the next start that is loud right
+// away and not one held tone; new songs get one by themselves.
+type Song = SongContent["songs"][number];
+const LAST_START = SONG_PREVIEW_SECONDS - 5;
+
 export function SongEditor({ initial, isNew, onSave, ...rest }: EditorProps<"songs">) {
   const [name, setName] = useState(initial.name);
   const [songs, setSongs] = useState(initial.songs);
   const [playing, setPlaying] = useState<number | null>(null);
-  const update = (i: number, patch: Partial<SongContent["songs"][number]>) => setSongs(songs.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const [busy, setBusy] = useState<Set<number>>(new Set());
+  const [checks, setChecks] = useState<Record<number, StartCheck>>({});
+  const [checking, setChecking] = useState(false);
+  const setOffset = (trackId: number, offset: number) => {
+    setSongs((all) => all.map((s) => (s.trackId === trackId ? { ...s, offset } : s)));
+    setChecks((c) => {
+      const next = { ...c };
+      delete next[trackId];
+      return next;
+    });
+  };
+  const mark = (trackId: number, on: boolean) =>
+    setBusy((b) => {
+      const n = new Set(b);
+      if (on) n.add(trackId);
+      else n.delete(trackId);
+      return n;
+    });
 
-  const tryOut = (i: number) => {
+  const play = (s: Song, offset = s.offset) => {
     unlockSongAudio();
-    if (playing === i) {
+    setPlaying(s.trackId);
+    void playSnippet(s.preview, offset, 5, Date.now() + 50);
+    setTimeout(() => setPlaying((p) => (p === s.trackId ? null : p)), 5100);
+  };
+  const tryOut = (s: Song) => {
+    if (playing === s.trackId) {
       stopSong();
       setPlaying(null);
       return;
     }
-    setPlaying(i);
-    void playSnippet(songs[i].preview, songs[i].offset, 5, Date.now() + 50);
-    setTimeout(() => setPlaying((p) => (p === i ? null : p)), 5100);
+    play(s);
+  };
+
+  const auto = async (s: Song, after: number, listen: boolean) => {
+    if (listen) unlockSongAudio();
+    mark(s.trackId, true);
+    try {
+      const offset = await findStart(s.preview, after);
+      setOffset(s.trackId, offset);
+      if (listen) play(s, offset);
+    } catch {
+      // Preview not reachable: keep the start as it is.
+    } finally {
+      mark(s.trackId, false);
+    }
+  };
+
+  const checkAll = async () => {
+    setChecking(true);
+    const found: Record<number, StartCheck> = {};
+    for (const s of songs) {
+      try {
+        found[s.trackId] = await checkStart(s.preview, s.offset);
+      } catch {}
+    }
+    setChecks(found);
+    setChecking(false);
+  };
+  const bad = songs.filter((s) => checks[s.trackId]?.quiet || checks[s.trackId]?.held);
+  const fixAll = async () => {
+    for (const s of bad) await auto(s, -1, false);
+    // Only the fixed ones lost their check; look at them again.
+    const found: Record<number, StartCheck> = {};
+    for (const s of bad) {
+      try {
+        const offset = await findStart(s.preview, -1);
+        found[s.trackId] = await checkStart(s.preview, offset);
+      } catch {}
+    }
+    setChecks((c) => ({ ...c, ...found }));
   };
 
   return (
@@ -528,44 +593,90 @@ export function SongEditor({ initial, isNew, onSave, ...rest }: EditorProps<"son
         <TextInput value={name} onChange={(e) => setName(e.target.value)} autoFocus />
       </Field>
       <div className="space-y-2">
-        <span className="label block">Songs ({songs.length})</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="label mr-auto block">Songs ({songs.length})</span>
+          {bad.length > 0 && (
+            <Button variant="secondary" size="sm" disabled={busy.size > 0} onClick={() => void fixAll()}>
+              <Wand2 /> {bad.length} automatisch reparieren
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" disabled={checking || songs.length === 0} onClick={() => void checkAll()}>
+            {checking ? <Loader2 className="animate-spin" /> : <AlertTriangle />} Starts prüfen
+          </Button>
+        </div>
         <SongSearch
           down
           placeholder="Song suchen und hinzufügen …"
           onPick={(hit) => {
             if (songs.some((s) => s.trackId === hit.trackId)) return;
-            setSongs([...songs, { ...hit, offset: 0 }]);
+            const song = { ...hit, offset: 0 };
+            setSongs((all) => [...all, song]);
+            void auto(song, -1, false);
           }}
         />
-        {songs.map((s, i) => (
-          <div key={s.trackId} className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {s.cover && <img src={s.cover} alt="" className="size-12 rounded-md object-cover" />}
-            <div className="min-w-40 flex-1">
-              <p className="truncate font-bold">{s.title}</p>
-              <p className="truncate text-sm text-muted">{s.artist}</p>
+        {songs.map((s) => {
+          const c = checks[s.trackId];
+          const problem = c && (c.quiet || c.held) ? [c.quiet && "leiser Anfang", c.held && "kaum Bewegung (langer Ton)"].filter(Boolean).join(", ") : null;
+          return (
+            <div key={s.trackId} className={cn("flex flex-wrap items-center gap-3 rounded-xl border p-2", problem ? "border-yellow-500/70" : "border-line")}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {s.cover && <img src={s.cover} alt="" className="size-12 rounded-md object-cover" />}
+              <div className="min-w-40 flex-1">
+                <p className="truncate font-bold">{s.title}</p>
+                <p className="truncate text-sm text-muted">{s.artist}</p>
+                {problem && (
+                  <p className="flex items-center gap-1 text-xs text-yellow-400">
+                    <AlertTriangle className="size-3" /> {problem}
+                  </p>
+                )}
+                {c && !problem && <p className="text-xs text-green-400">Start klingt gut</p>}
+              </div>
+              <label className="flex items-center gap-2 text-sm text-muted" title="Ab wo in der 30-s-Hörprobe der Ausschnitt startet">
+                Start
+                <input
+                  type="range"
+                  min={0}
+                  max={LAST_START}
+                  step={0.1}
+                  value={s.offset}
+                  onChange={(e) => setOffset(s.trackId, Number(e.target.value))}
+                  className="w-32 accent-blue-500"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={LAST_START}
+                  step={0.1}
+                  value={s.offset}
+                  onChange={(e) => setOffset(s.trackId, Math.min(LAST_START, Math.max(0, Math.round(Number(e.target.value) * 10) / 10 || 0)))}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    play(s);
+                  }}
+                  title="Sekunde eingeben, Enter spielt ab"
+                  className="w-16 rounded-md border border-line bg-zinc-900 px-1.5 py-1 text-right font-mono text-white tabular-nums"
+                />
+                s
+              </label>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy.has(s.trackId)}
+                title="Nächsten Start suchen, der sofort laut ist und sich bewegt (nochmal drücken = nächste Stelle)"
+                onClick={() => void auto(s, s.offset, true)}
+              >
+                {busy.has(s.trackId) ? <Loader2 className="animate-spin" /> : <Wand2 />} Auto
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => tryOut(s)}>
+                {playing === s.trackId ? "Stopp" : "Anhören"}
+              </Button>
+              <Button variant="ghost" size="sm" title="Song entfernen" onClick={() => setSongs(songs.filter((x) => x.trackId !== s.trackId))}>
+                <X />
+              </Button>
             </div>
-            <label className="flex items-center gap-2 text-sm text-muted" title="Ab wo in der 30-s-Hörprobe der Ausschnitt startet">
-              Start
-              <input
-                type="range"
-                min={0}
-                max={SONG_PREVIEW_SECONDS - 5}
-                step={0.5}
-                value={s.offset}
-                onChange={(e) => update(i, { offset: Number(e.target.value) })}
-                className="w-32 accent-blue-500"
-              />
-              <span className="w-12 font-mono tabular-nums">{s.offset.toLocaleString("de-DE")} s</span>
-            </label>
-            <Button variant="secondary" size="sm" onClick={() => tryOut(i)}>
-              {playing === i ? "Stopp" : "Anhören"}
-            </Button>
-            <Button variant="ghost" size="sm" title="Song entfernen" onClick={() => setSongs(songs.filter((_, j) => j !== i))}>
-              <X />
-            </Button>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </EditorFrame>
   );
