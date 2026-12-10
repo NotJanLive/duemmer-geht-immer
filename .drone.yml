@@ -35,7 +35,7 @@ steps:
       - docker ps
       - docker volume create duemmer_geht_immer
       - docker volume create duemmer_geht_immer_data
-      - docker run --rm -v duemmer_geht_immer:/target alpine sh -c "rm -rf /target/*"
+      - docker run --rm -v duemmer_geht_immer:/target alpine sh -c "find /target -mindepth 1 -delete"
       - tar -C deploy -cf - . | docker run --rm -i -v duemmer_geht_immer:/target alpine sh -c "tar -C /target -xf -"
       - docker stop duemmer_geht_immer || true
       - docker rm duemmer_geht_immer || true
