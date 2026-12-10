@@ -39,6 +39,8 @@ export default function HigherLower() {
   const hol = game.hol!;
   const round = hol.rounds[hol.roundIndex];
   const isHost = role === "host";
+  // Viewers and the OBS overlay are neither host nor a player in the game.
+  const isPlayer = role === "player" && !!meId && game.players.some((p) => p.id === meId);
 
   const lives = (id: string | null) => (id ? hol.lives[id] ?? 0 : 0);
   const current = game.players.find((p) => p.id === round.currentPlayerId);
@@ -67,8 +69,8 @@ export default function HigherLower() {
   let banner;
   if (open.length === 0) banner = <StatusBanner tone="good">Alle Begriffe sind eingeordnet</StatusBanner>;
   else if (everyoneOut) banner = <StatusBanner>Niemand hat mehr Leben</StatusBanner>;
-  else if (!isHost && lives(meId) === 0) banner = <StatusBanner tone="bad">Du hast keine Leben mehr</StatusBanner>;
-  else if (!isHost && current?.id === meId) banner = <StatusBanner tone="accent">Du bist dran. Wo gehört der nächste Begriff hin?</StatusBanner>;
+  else if (isPlayer && lives(meId) === 0) banner = <StatusBanner tone="bad">Du hast keine Leben mehr</StatusBanner>;
+  else if (isPlayer && current?.id === meId) banner = <StatusBanner tone="accent">Du bist dran. Wo gehört der nächste Begriff hin?</StatusBanner>;
   else banner = <StatusBanner>{current?.name} ist dran <Lives count={lives(current?.id ?? null)} /></StatusBanner>;
 
   return (

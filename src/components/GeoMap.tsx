@@ -123,6 +123,8 @@ export default function GeoMap({
   }, [features, map]);
 
   // Zoom and pan. The map cannot be dragged past the region's edges.
+  // With a mouse only the right (or middle) button drags, so a left click is
+  // always a pin; touch still drags with one finger and taps to pin.
   useEffect(() => {
     const el = overlay.current;
     if (!el || !geo) return;
@@ -131,13 +133,17 @@ export default function GeoMap({
       .extent([[0, 0], [WIDTH, geo.height]])
       .translateExtent([[0, 0], [WIDTH, geo.height]])
       .clickDistance(6)
+      .filter((e: MouseEvent | TouchEvent | WheelEvent) => e.type === "wheel" || e.type.startsWith("touch") || (e as MouseEvent).button === 2 || (e as MouseEvent).button === 1)
       .on("zoom", (e) => setTransform(e.transform));
     const selection = select(el);
     selection.call(z).on("dblclick.zoom", null);
     selection.call(z.transform, zoomIdentity);
     behavior.current = z;
+    const noMenu = (e: Event) => e.preventDefault();
+    el.addEventListener("contextmenu", noMenu);
     return () => {
       selection.on(".zoom", null);
+      el.removeEventListener("contextmenu", noMenu);
     };
   }, [geo, map]);
 
