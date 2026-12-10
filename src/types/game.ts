@@ -214,6 +214,7 @@ export interface SongState {
   preview: string; // 30 s iTunes preview
   offset: number; // seconds into the preview where the snippet starts
   stage: number; // longest snippet unlocked, index into SONG_STAGES
+  points: number[]; // what a right guess is worth per stage, fixed when the mode starts
   play: { stage: number; at: number } | null; // last play command, server time
   revealed: boolean;
   // The whole preview after the reveal: playing since `at` from second `from`,

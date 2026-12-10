@@ -8,7 +8,7 @@ import { hostAction, playerAction } from "@/lib/socket";
 import { useServerNow } from "@/lib/useServerNow";
 import { getVolume, playSnippet, setVolume, songAudioReady, stopSong, unlockSongAudio, waveform } from "@/lib/songAudio";
 import { SongHit } from "@/lib/itunes";
-import { SONG_POINTS, SONG_STAGES } from "@/types/pool";
+import { DEFAULT_SETTINGS, SONG_STAGES } from "@/types/pool";
 import { Player, SongState } from "@/types/game";
 import { Avatar } from "@/components/stats";
 import { Button, Panel, Pill } from "@/components/ui";
@@ -27,6 +27,7 @@ export default function Songs() {
   const meId = useRoomStore((s) => s.playerId);
   const clockOffset = useRoomStore((s) => s.clockOffset);
   const song = game.song!;
+  const points = song.points ?? DEFAULT_SETTINGS.songPoints;
   const isHost = role === "host";
   const isLast = song.roundIndex === song.roundCount - 1 && song.itemIndex === song.itemCount - 1;
   const key = `${song.roundIndex}-${song.itemIndex}`;
@@ -197,7 +198,7 @@ export default function Songs() {
       <ModeHeading
         eyebrow={`${song.category} · Song ${song.itemIndex + 1} von ${song.itemCount} · Runde ${song.roundIndex + 1} von ${song.roundCount}`}
         title={song.revealed ? "Auflösung" : "Welcher Song ist das?"}
-        meta={!song.revealed && <Pill tone="accent">{SONG_POINTS[song.stage]} Punkte bei {stageLabel(song.stage)}</Pill>}
+        meta={!song.revealed && <Pill tone="accent">{points[song.stage]} Punkte bei {stageLabel(song.stage)}</Pill>}
       />
 
       {!ready && (
@@ -224,7 +225,7 @@ export default function Songs() {
             cover={song.revealed ? song.answer?.cover : undefined}
           />
           <div className="min-w-0 space-y-5">
-            <Timeline stage={song.stage} revealed={song.revealed} position={!song.revealed && playing ? elapsed : null} lockedAt={mine?.stage} lockedRight={song.revealed ? mine?.correct ?? null : null} />
+            <Timeline points={points} stage={song.stage} revealed={song.revealed} position={!song.revealed && playing ? elapsed : null} lockedAt={mine?.stage} lockedRight={song.revealed ? mine?.correct ?? null : null} />
             <Waveform bars={bars} unlocked={song.revealed ? MAX : SONG_STAGES[song.stage]} position={!song.revealed && playing ? elapsed : null} />
           </div>
         </div>
@@ -263,7 +264,7 @@ export default function Songs() {
             <SongSearch className="min-w-0 flex-1" onPick={setPick} />
           )}
           <Button size="lg" className="h-12" disabled={!pick} onClick={lockIn}>
-            <Lock /> Einloggen +{SONG_POINTS[song.stage]}
+            <Lock /> Einloggen +{points[song.stage]}
           </Button>
           {song.stage < SONG_STAGES.length - 1 && (
             <Button
@@ -326,7 +327,7 @@ function PlayDisc({ playing, waiting, progress, onClick, cover }: { playing: boo
 
 // 0 to 5 s with a marker per stage. Unlocked stages are lit, the playhead runs
 // along while a snippet plays.
-function Timeline({ stage, revealed, position, lockedAt, lockedRight }: { stage: number; revealed: boolean; position: number | null; lockedAt?: number; lockedRight: boolean | null }) {
+function Timeline({ points, stage, revealed, position, lockedAt, lockedRight }: { points: number[]; stage: number; revealed: boolean; position: number | null; lockedAt?: number; lockedRight: boolean | null }) {
   const solvedAt = lockedAt;
   const markColor = lockedRight === null ? "border-yellow-200 bg-yellow-400" : lockedRight ? "border-green-300 bg-green-500" : "border-red-300 bg-red-500";
   const at = (s: number) => `${(s / MAX) * 100}%`;
@@ -341,7 +342,7 @@ function Timeline({ stage, revealed, position, lockedAt, lockedRight }: { stage:
         const open = revealed || i <= stage;
         return (
           <div key={s} className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{ left: at(s) }}>
-            <span className={cn("font-mono text-[11px] font-bold", open ? "text-yellow-400" : "text-faint")}>+{SONG_POINTS[i]}</span>
+            <span className={cn("font-mono text-[11px] font-bold", open ? "text-yellow-400" : "text-faint")}>+{points[i]}</span>
             <span
               className={cn(
                 "mt-1 size-4 rounded-full border-2",

@@ -134,7 +134,6 @@ export interface SongContent {
 
 // Snippet lengths in seconds and what a right guess at that stage is worth.
 export const SONG_STAGES = [0.2, 0.5, 1, 3, 5];
-export const SONG_POINTS = [10, 8, 6, 4, 2];
 export const SONG_PREVIEW_SECONDS = 30;
 
 export const ITUNES_PREVIEW = /^https:\/\/audio-ssl\.itunes\.apple\.com\/itunes-assets\/[\w/.-]+\.m4a$/;
@@ -198,6 +197,7 @@ export interface PoolSettings {
   picRevealSeconds: number; // until the picture is fully shown
   songRounds: number; // categories per show
   songPerRound: number; // songs per category
+  songPoints: number[]; // a right guess per stage, one value per SONG_STAGES entry
   jeoCategories: number;
   jeoPoints: number[];
 }
@@ -220,6 +220,7 @@ export const DEFAULT_SETTINGS: PoolSettings = {
   picRevealSeconds: 60,
   songRounds: 1,
   songPerRound: 10,
+  songPoints: [10, 8, 6, 4, 2],
   jeoCategories: 5,
   jeoPoints: [10, 20, 30, 40, 50],
 };

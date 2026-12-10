@@ -8,7 +8,7 @@ import { ApiError, api } from "@/lib/adminApi";
 import { cn } from "@/lib/utils";
 import { SCREEN_LABELS } from "@/types/game";
 import { BackupInfo } from "@/types/backup";
-import { POOL_MODES, PoolContent, PoolData, PoolEntry, PoolMode, PoolSettings, SONG_POINTS, SONG_STAGES, WWM_MAX_POINTS, WWM_PER_LEVEL, WWM_QUESTIONS } from "@/types/pool";
+import { POOL_MODES, PoolContent, PoolData, PoolEntry, PoolMode, PoolSettings, SONG_STAGES, WWM_MAX_POINTS, WWM_PER_LEVEL, WWM_QUESTIONS } from "@/types/pool";
 import { EMPTY, GeoEditor, HolEditor, JeoEditor, LmsEditor, PicEditor, SongEditor, WwmEditor, contentOf, entryDetail, entryTitle } from "@/components/admin/Editors";
 import { Field, PointsPill, Select, TextArea, TextInput } from "@/components/admin/fields";
 
@@ -339,7 +339,7 @@ type NumberKey =
   | "songRounds"
   | "songPerRound"
   | "jeoCategories";
-type ListKey = "jeoPoints";
+type ListKey = "jeoPoints" | "songPoints";
 
 const SECTIONS: { title: string; note?: string; numbers: { key: NumberKey; label: string; hint: string }[]; list?: { key: ListKey; label: string; hint: string; unit: string }; tiers?: boolean }[] = [
   {
@@ -384,7 +384,12 @@ const SECTIONS: { title: string; note?: string; numbers: { key: NumberKey; label
       { key: "songRounds", label: "Runden", hint: "Kategorien pro Show" },
       { key: "songPerRound", label: "Songs pro Runde", hint: "" },
     ],
-    note: `Stufen fest: ${SONG_STAGES.map((sec, i) => `${String(sec).replace(".", ",")} s = ${SONG_POINTS[i]}`).join(", ")} Punkte.`,
+    list: {
+      key: "songPoints",
+      label: "Punkte pro Stufe",
+      hint: `Für einen richtigen Tipp, genau ${SONG_STAGES.length} Werte: ${SONG_STAGES.map((sec) => `${String(sec).replace(".", ",")} s`).join(", ")}.`,
+      unit: "Stufen",
+    },
   },
   {
     title: "Jeopardy",
@@ -412,17 +417,17 @@ const parseTiers = (text: string) =>
 
 function Settings({ settings, onSaved }: { settings: PoolSettings; onSaved: (s: PoolSettings) => void }) {
   const [numbers, setNumbers] = useState(settings);
-  const [lists, setLists] = useState({ jeoPoints: settings.jeoPoints.join(", ") });
+  const [lists, setLists] = useState({ jeoPoints: settings.jeoPoints.join(", "), songPoints: settings.songPoints.join(", ") });
   const [tiers, setTiers] = useState(formatTiers(settings.picTiers));
   const [message, setMessage] = useState("");
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const body = { ...numbers, jeoPoints: parseList(lists.jeoPoints), picTiers: parseTiers(tiers) };
+      const body = { ...numbers, jeoPoints: parseList(lists.jeoPoints), songPoints: parseList(lists.songPoints), picTiers: parseTiers(tiers) };
       const saved = await api<PoolSettings>("settings", "PUT", body);
       onSaved(saved);
-      setLists({ jeoPoints: saved.jeoPoints.join(", ") });
+      setLists({ jeoPoints: saved.jeoPoints.join(", "), songPoints: saved.songPoints.join(", ") });
       setTiers(formatTiers(saved.picTiers));
       setMessage("Gespeichert");
     } catch (err) {
@@ -434,7 +439,8 @@ function Settings({ settings, onSaved }: { settings: PoolSettings; onSaved: (s: 
     <form onSubmit={submit} className="space-y-4">
       {SECTIONS.map((section) => {
         const list = section.list ? parseList(lists[section.list.key]) : [];
-        const valid = list.every((n) => Number.isInteger(n) && n >= 0);
+        const valid =
+          list.every((n) => Number.isInteger(n) && n >= 0) && (section.list?.key !== "songPoints" || list.length === SONG_STAGES.length);
         return (
           <Panel key={section.title} className="space-y-4 p-4 sm:p-5">
             <h2 className="headline text-2xl">{section.title}</h2>
@@ -458,8 +464,12 @@ function Settings({ settings, onSaved }: { settings: PoolSettings; onSaved: (s: 
                 <TextInput value={lists[section.list.key]} onChange={(e) => setLists({ ...lists, [section.list!.key]: e.target.value })} className="font-mono" />
                 <span className={cn("mt-1.5 block font-mono text-xs", valid ? "text-muted" : "text-bad")}>
                   {valid
-                    ? `${list.length} ${section.list.unit}, zusammen ${list.reduce((a, b) => a + b, 0)} Punkte${section.list.key === "jeoPoints" ? ` pro Kategorie, ${list.reduce((a, b) => a + b, 0) * numbers.jeoCategories} auf dem Board` : ""}`
-                    : "Nur ganze Zahlen ab 0"}
+                    ? section.list.key === "songPoints"
+                      ? `Höchstens ${list[0] * numbers.songRounds * numbers.songPerRound} Punkte pro Spieler (alles auf der ersten Stufe)`
+                      : `${list.length} ${section.list.unit}, zusammen ${list.reduce((a, b) => a + b, 0)} Punkte${section.list.key === "jeoPoints" ? ` pro Kategorie, ${list.reduce((a, b) => a + b, 0) * numbers.jeoCategories} auf dem Board` : ""}`
+                    : section.list.key === "songPoints"
+                      ? `Genau ${SONG_STAGES.length} ganze Zahlen ab 0`
+                      : "Nur ganze Zahlen ab 0"}
                 </span>
               </Field>
             )}

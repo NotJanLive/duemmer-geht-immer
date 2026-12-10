@@ -24,7 +24,7 @@ import {
 import { getPool, pickGeo, pickJeopardy, pickMillionaire, pickPictures, pickSongs, pickTopics, poolCounts } from './pool';
 import { GeoContent, MapId, PicContent, PictureKind, distanceKm, geoPoints } from '../src/types/pool';
 import { Tally, emptyTally } from '../src/types/stats';
-import { ITUNES_COVER, SONG_POINTS, SONG_PREVIEW_SECONDS, SONG_STAGES, SongItem, sameSong } from '../src/types/pool';
+import { DEFAULT_SETTINGS, ITUNES_COVER, SONG_PREVIEW_SECONDS, SONG_STAGES, SongItem, sameSong } from '../src/types/pool';
 
 // Millionaire keeps every question on the server and only sends the current one.
 export interface WwmFull {
@@ -59,6 +59,7 @@ export interface PicFull {
 // Songrätsel keeps all rounds on the server. `current` is the song playing.
 export interface SongFull {
   rounds: { category: string; songs: SongItem[] }[];
+  points: number[]; // per stage, copied from the settings when the mode starts
   current: SongState;
 }
 
@@ -262,7 +263,8 @@ function setupMode(game: Game, mode: Mode) {
     case 'songs': {
       const rounds = pickSongs(settings.songRounds, settings.songPerRound).map((r) => ({ category: r.category.name, songs: r.songs }));
       if (!rounds.length) break;
-      game.song = { rounds, current: songItem(game, rounds, 0, 0) };
+      const points = [...settings.songPoints];
+      game.song = { rounds, points, current: songItem(game, rounds, 0, 0, points) };
       break;
     }
     case 'jeopardy':
@@ -642,7 +644,8 @@ function picAction(game: Game, pic: PicFull, action: HostAction): boolean {
 // Snippets play as soon as the command arrives: the host hears it right at the
 // click, players a few milliseconds later (they have all the time to guess).
 
-function songItem(game: Game, rounds: SongFull['rounds'], r: number, i: number): SongState {
+// `points` can be missing in a backup from before song points were a setting.
+function songItem(game: Game, rounds: SongFull['rounds'], r: number, i: number, points: number[] = DEFAULT_SETTINGS.songPoints): SongState {
   const song = rounds[r].songs[i];
   for (const p of game.players) tally(game, p.id).songSeen++;
   return {
@@ -654,6 +657,7 @@ function songItem(game: Game, rounds: SongFull['rounds'], r: number, i: number):
     preview: song.preview,
     offset: song.offset,
     stage: 0,
+    points,
     play: null,
     revealed: false,
     reveal: null,
@@ -690,7 +694,7 @@ function songAction(game: Game, song: SongFull, action: HostAction): boolean {
       // Points only now, so nobody knows before who was right.
       for (const [playerId, guess] of Object.entries(cur.guesses)) {
         if (!guess.correct) continue;
-        guess.points = SONG_POINTS[guess.stage];
+        guess.points = (cur.points ?? DEFAULT_SETTINGS.songPoints)[guess.stage] ?? 0;
         const player = findPlayer(game, playerId);
         if (player) player.modeScore += guess.points;
         tally(game, playerId).songSolved++;
@@ -720,7 +724,7 @@ function songAction(game: Game, song: SongFull, action: HostAction): boolean {
         i = 0;
       }
       if (r >= song.rounds.length) return false;
-      song.current = songItem(game, song.rounds, r, i);
+      song.current = songItem(game, song.rounds, r, i, song.points);
       return true;
     }
   }

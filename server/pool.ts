@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'path';
 import {
   DEFAULT_SETTINGS,
+  SONG_STAGES,
   GeoContent,
   MAPS,
   MEDIA_PATTERN,
@@ -414,6 +415,13 @@ export function updateSettings(raw: unknown): Result<PoolSettings> {
       tiers.every((t, i) => Number.isInteger(t.points) && t.points >= 0 && t.points <= 500 && t.until > 0 && t.until <= 100 && (i === 0 || t.until > tiers[i - 1].until));
     if (!ok) return { ok: false, error: 'Bildrätsel-Stufen: bis zu 10, Prozent aufsteigend bis 100, Punkte ganze Zahlen' };
     next.picTiers = tiers;
+  }
+  if (input.songPoints !== undefined) {
+    const list = Array.isArray(input.songPoints) ? input.songPoints : [];
+    if (list.length !== SONG_STAGES.length || list.some((v) => !Number.isInteger(v) || v < 0 || v > 1000)) {
+      return { ok: false, error: `Songrätsel-Punkte: genau ${SONG_STAGES.length} ganze Zahlen ab 0` };
+    }
+    next.songPoints = list as number[];
   }
   for (const key of Object.keys(LIST_LIMITS) as (keyof typeof LIST_LIMITS)[]) {
     const value = input[key];
