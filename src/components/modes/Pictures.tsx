@@ -76,13 +76,13 @@ function PictureView({ pic, progress }: { pic: PicState; progress: number }) {
     );
   }
 
-  // Blur: heavy blur and grey at the start, grey until 30 %, in full colour
-  // from 70 %, sharp at the end.
+  // Blur: heavy blur at the start, sharp at the end. The colours stay as they
+  // are the whole time (user: grey at the start made it too hard).
   // The blur is relative to the box width, so phones and big screens match.
   const blur = pic.kind === "blur" && progress < 1;
   const blurStyle = blur
     ? {
-        filter: `blur(${(7 * (1 - progress) ** 1.8).toFixed(3)}cqw) grayscale(${Math.min(1, Math.max(0, (0.7 - progress) / 0.4)).toFixed(3)})`,
+        filter: `blur(${(7 * (1 - progress) ** 1.8).toFixed(3)}cqw)`,
         transform: "scale(1.08)",
         transition: "filter 0.3s linear",
       }
