@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Bell, BellOff, Check, RotateCcw, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGame, useRoomStore } from "@/lib/store";
@@ -23,6 +23,23 @@ export default function Jeopardy() {
   const activeQuestion = active ? jeo.categories[active.categoryIndex].questions[active.questionIndex] : null;
   const wrongNow = new Set((activeQuestion?.attempts ?? []).filter((a) => !a.correct).map((a) => a.playerId));
 
+  // Answered right: that cam turns green for a moment after the question closes.
+  const [rightId, setRightId] = useState<string | null>(null);
+  const lastActive = useRef<{ c: number; q: number } | null>(null);
+  useEffect(() => {
+    const prev = lastActive.current;
+    lastActive.current = active ? { c: active.categoryIndex, q: active.questionIndex } : null;
+    if (active || !prev) return;
+    const last = jeo.categories[prev.c]?.questions[prev.q]?.attempts?.at(-1);
+    if (!last?.correct) return;
+    setRightId(last.playerId);
+  }, [active, jeo]);
+  useEffect(() => {
+    if (!rightId) return;
+    const t = setTimeout(() => setRightId(null), 1800);
+    return () => clearTimeout(t);
+  }, [rightId]);
+
   const canBuzz = !isHost && !!meId && !!active?.buzzerOpen && !active.answeringId && !active.tried.includes(meId);
   useEffect(() => {
     if (!canBuzz) return;
@@ -43,6 +60,8 @@ export default function Jeopardy() {
           players={game.players}
           meId={meId}
           turnId={active ? active.answeringId : jeo.chooserId}
+          buzzedId={active && !active.firstAttempt ? active.answeringId : null}
+          rightId={rightId}
           tone={(p) => (wrongNow.has(p.id) ? "bad" : null)}
           tag={(p) => (wrongNow.has(p.id) ? <X className="size-3.5" strokeWidth={3} /> : null)}
         />

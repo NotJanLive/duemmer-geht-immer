@@ -2,7 +2,7 @@
 
 import { useRoomStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { TopBar } from "@/components/room/Shell";
+import { HostTools, TopBar } from "@/components/room/Shell";
 import { CamRow } from "@/components/room/Cams";
 import { useShowSounds } from "@/lib/useShowSounds";
 import Lobby from "@/components/modes/Lobby";
@@ -36,6 +36,7 @@ const SCREENS = {
 // so a mode change never reconnects them.
 export function ShowScreen({ overlay = false }: { overlay?: boolean }) {
   const screen = useRoomStore((s) => s.state!.screen);
+  const role = useRoomStore((s) => s.role);
   useShowSounds();
   const Screen = SCREENS[screen];
 
@@ -46,7 +47,16 @@ export function ShowScreen({ overlay = false }: { overlay?: boolean }) {
         <Screen />
       </main>
       {/* Host buttons sit above the cams, the cam row is only for cams. */}
-      <div id="host-actions" className="shrink-0 border-t border-line bg-black/90 empty:hidden" />
+      {role === "host" && !overlay && screen !== "lobby" ? (
+        <div className="shrink-0 border-t border-line bg-black/90">
+          <div className="mx-auto flex max-w-[1800px] items-center gap-2 pl-4">
+            <HostTools />
+            <div id="host-actions" className="min-h-[3.25rem] min-w-0 flex-1" />
+          </div>
+        </div>
+      ) : (
+        <div id="host-actions" className="shrink-0 border-t border-line bg-black/90 empty:hidden" />
+      )}
       <CamRow overlay={overlay} />
     </div>
   );

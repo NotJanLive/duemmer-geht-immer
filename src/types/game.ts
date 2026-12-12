@@ -295,6 +295,7 @@ export interface GameState {
   jeo: JeoState | null;
   finaleStartedAt: number | null;
   turnOrder: string[]; // player ids in the order the current round is played
+  undo?: string | null; // host only: where "Rückgängig" goes back to
   serverTime: number;
 }
 
@@ -307,6 +308,7 @@ export type HostAction =
   | { type: 'showLeaderboard' }
   | { type: 'nextMode' }
   | { type: 'closeShow' }
+  | { type: 'undo' }
   | { type: 'finale.start' }
   | { type: 'lms.reveal'; cardId: string }
   | { type: 'lms.toggleEliminated'; playerId: string }

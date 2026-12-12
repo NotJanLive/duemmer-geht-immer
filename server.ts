@@ -8,7 +8,8 @@ import { handleApi, isApiRequest } from './server/api';
 import { handleAuth, isAuthRequest, overlayKey, userIdFromCookie } from './server/auth';
 import { handleInteraction, isInteractionRequest, setupBot } from './server/bot';
 import { getShow, getUser, removeShow } from './server/db';
-import { loadBackup, onRestore, roundKey, saveBackup } from './server/backup';
+import { describe, freshen, loadBackup, onRestore, roundKey, saveBackup } from './server/backup';
+import { Game } from './server/game';
 import { awardWinners, isHostId, loadGuildOwner } from './server/discord';
 import { isMediaRequest, serveMedia } from './server/media';
 import { getPool } from './server/pool';
@@ -30,6 +31,7 @@ import {
   removePlayer,
 } from './server/show';
 
+const UNDO_STEPS = 20;
 const dev = process.env.NODE_ENV !== 'production';
 const port = parseInt(process.env.PORT || '3000', 10);
 
@@ -167,18 +169,45 @@ async function app() {
     io.emit('live', liveInfo());
   }
 
-  // Admin page: jump back to the backup. Every open tab enters again.
-  onRestore(() => {
-    const data = loadBackup();
+  // Host "Rückgängig": back to the game right before the last move to a new
+  // round, exactly as it was (points, answers, revealed state). Who is online
+  // stays as it is now.
+  function undoStep(show: Show) {
+    const step = show.undo.pop();
+    if (!step) return;
+    const online = new Map(show.game.players.map((p) => [p.id, p]));
+    for (const p of step.game.players) {
+      const now = online.get(p.id);
+      p.connected = now?.connected ?? false;
+      p.camOn = now?.camOn ?? false;
+    }
+    freshen(step.game);
+    show.game = step.game;
+    if (show.recorded && show.game.screen !== 'finale') {
+      if (show.awardTimer) clearTimeout(show.awardTimer);
+      show.awardTimer = null;
+      removeShow(show.id);
+      show.recorded = null;
+    }
+    console.log(`Show ${show.id}: undo to ${step.label}`);
+    broadcast(io, show);
+  }
+
+  // Admin page or host: jump to a saved point. The state right before the
+  // jump is saved first, so the jump itself can be undone. Every open tab
+  // enters again.
+  onRestore((id) => {
+    const data = loadBackup(id);
     if (!data) return false;
     const old = getLive();
+    if (old && roundKey(old.game)) saveBackup(old, 'jump');
     if (old?.awardTimer) clearTimeout(old.awardTimer);
     for (const socket of io.sockets.sockets.values()) leaveChannels(socket);
     const show = adoptShow(data);
     const record = getShow(show.id);
     if (record && show.game.screen === 'finale') show.recorded = record;
     else if (record) removeShow(show.id);
-    console.log(`Show ${show.id} restored from the backup (${show.game.screen})`);
+    console.log(`Show ${show.id} restored from backup ${id} (${show.game.screen})`);
     io.emit('restored');
     io.emit('live', liveInfo());
     return true;
@@ -264,10 +293,22 @@ async function app() {
         broadcast(io, show);
         return;
       }
+      if (action.type === 'undo') return undoStep(show);
       const keyBefore = roundKey(show.game);
+      const before = keyBefore ? JSON.stringify(show.game) : null;
       if (!applyHostAction(show.game, action)) return;
       const key = roundKey(show.game);
-      if (key && key !== keyBefore) saveBackup(show);
+      if (key && key !== keyBefore) {
+        // Moved on: keep the exact game from right before the click, so a
+        // misclick on "next" can be undone without losing that round's points.
+        if (before) {
+          const game = JSON.parse(before) as Game;
+          show.undo.push({ game, label: describe(game) });
+          if (show.undo.length > UNDO_STEPS) show.undo.shift();
+          saveBackup(show, 'end', game);
+        }
+        saveBackup(show);
+      }
 
       if (show.game.screen === 'finale' && !show.recorded) show.recorded = recordShow(show);
       if (action.type === 'finale.start' && show.recorded && !show.recorded.awarded && !show.awardTimer) {

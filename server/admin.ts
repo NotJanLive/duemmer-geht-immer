@@ -3,7 +3,7 @@ import { IncomingMessage, ServerResponse } from 'http';
 import { POOL_MODES, PoolContent, PoolMode } from '../src/types/pool';
 import { saveImage } from './media';
 import { isHostRequest } from './auth';
-import { backupInfo, restoreBackup } from './backup';
+import { listBackups, restoreBackup } from './backup';
 import { getLive } from './show';
 import { addEntries, getPool, isPoolMode, removeEntries, resetPlayed, savePool, updateEntry, updateSettings, validate } from './pool';
 
@@ -196,13 +196,14 @@ export async function handleAdmin(req: IncomingMessage, res: ServerResponse) {
     }
   }
 
-  // GET /backup: the stored show (newest round start). POST /backup/restore
-  // puts it live again, replacing a running show.
+  // GET /backup: every saved point of the last shows, newest first.
+  // POST /backup/restore { id } puts that point live, replacing a running show.
   if (parts[0] === 'backup' && !parts[1] && method === 'GET') {
-    return send(res, 200, { backup: backupInfo(getLive()?.id ?? null) });
+    return send(res, 200, { shows: listBackups(getLive()?.id ?? null) });
   }
   if (parts[0] === 'backup' && parts[1] === 'restore' && method === 'POST') {
-    return restoreBackup() ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Kein Backup vorhanden' });
+    const id = typeof data.id === 'string' ? data.id : '';
+    return restoreBackup(id) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Backup nicht gefunden' });
   }
 
   // POST /reset/:mode  { ids?: [...] } sets play stats back to "never played"

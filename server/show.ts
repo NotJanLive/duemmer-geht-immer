@@ -15,6 +15,9 @@ export interface Show {
   startedAt: number;
   recorded: ShowRecord | null; // set when the finale is reached
   awardTimer: NodeJS.Timeout | null;
+  // Exact copies of the game right before the host moved on to the next
+  // round, newest last: "Rückgängig" puts the last one back, points and all.
+  undo: { game: Game; label: string }[];
 }
 
 // There is only ever one show: the one the host is running right now.
@@ -33,6 +36,7 @@ export function createShow(host: UserRecord): Show {
     startedAt: Date.now(),
     recorded: null,
     awardTimer: null,
+    undo: [],
   };
   return live;
 }
@@ -50,6 +54,7 @@ export function adoptShow(data: { id: string; host: ShowHost; startedAt: number;
     startedAt: data.startedAt,
     recorded: null,
     awardTimer: null,
+    undo: [],
   };
   return live;
 }
@@ -173,12 +178,13 @@ export function hostView(show: Show): GameState {
     jeo: game.jeo,
     finaleStartedAt: game.finaleStartedAt,
     turnOrder: game.turnOrder,
+    undo: show.undo.at(-1)?.label ?? null,
     serverTime: Date.now(),
   };
 }
 
 export function playerView(full: GameState): GameState {
-  const view: GameState = { ...full, poolCounts: undefined };
+  const view: GameState = { ...full, poolCounts: undefined, undo: undefined };
   // The games stay secret until the slot machine shows them.
   if (full.screen === 'lobby') view.plan = [];
 

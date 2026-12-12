@@ -151,7 +151,7 @@ export default function Pictures() {
       side={
         <>
           <BuzzQueue pic={pic} name={name} meId={meId} />
-          <Scoreboard players={game.players} meId={meId} turnId={pic.answeringId} dimmed={(p) => pic.status !== "solved" && wrong.has(p.id)} />
+          <Scoreboard players={game.players} meId={meId} turnId={pic.answeringId} buzzedId={pic.status === "paused" ? pic.answeringId : null} dimmed={(p) => pic.status !== "solved" && wrong.has(p.id)} />
         </>
       }
       actions={isHost && <HostActions pic={pic} isLast={isLast} />}

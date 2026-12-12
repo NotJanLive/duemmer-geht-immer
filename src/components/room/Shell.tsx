@@ -3,7 +3,9 @@
 import { ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Users, Volume2, VolumeX, WifiOff } from "lucide-react";
+import { History, Undo2, Users, Volume2, VolumeX, WifiOff, X } from "lucide-react";
+import { hostAction } from "@/lib/socket";
+import { BackupList } from "@/components/BackupList";
 import { setSoundOn, soundOn, unlockAudio } from "@/lib/sounds";
 import { AnimatedPoints } from "@/components/room/Cams";
 import { cn } from "@/lib/utils";
@@ -41,6 +43,91 @@ export function TopBar({ overlay = false }: { overlay?: boolean }) {
   );
 }
 
+// Host only, left in the bottom action bar (next to the "next" buttons it
+// undoes): "Rückgängig" takes back the last move to a new round with its
+// points, "Zurück" jumps to any saved point of this show.
+export function HostTools() {
+  const state = useRoomStore((s) => s.state!);
+  const role = useRoomStore((s) => s.role);
+  if (role !== "host" || state.screen === "lobby") return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {state.undo && (
+        <button
+          type="button"
+          title={`Rückgängig: zurück zu „${state.undo}“, mit allen Punkten`}
+          onClick={() => hostAction({ type: "undo" })}
+          className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-sm font-semibold text-muted hover:border-line-strong hover:text-white"
+        >
+          <Undo2 className="size-4" />
+          <span className="hidden sm:inline">Rückgängig</span>
+        </button>
+      )}
+      <JumpBack />
+    </div>
+  );
+}
+
+// Jump back (or forward again) to any saved point of this show, e.g. after
+// skipping a round by mistake.
+function JumpBack() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  return (
+    <>
+      <button
+        type="button"
+        title="Zu einem früheren Stand springen"
+        onClick={() => setOpen(true)}
+        className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-sm font-semibold text-muted hover:border-line-strong hover:text-white"
+      >
+        <History className="size-4" />
+        <span className="hidden sm:inline">Zurück</span>
+      </button>
+      {open &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:items-center" onClick={() => setOpen(false)}>
+            <Panel className="w-full max-w-2xl space-y-3 p-4 sm:p-5" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between gap-3">
+                <PanelTitle>Zurückspringen</PanelTitle>
+                <button type="button" title="Schließen" onClick={() => setOpen(false)} className="rounded-lg p-1 text-muted hover:text-white">
+                  <X className="size-5" />
+                </button>
+              </div>
+              <div className="max-h-[70vh] overflow-y-auto pr-1">
+                <BackupList liveOnly onJumped={() => setOpen(false)} />
+              </div>
+            </Panel>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+// "Europas Hauptstädte · Ort 3 von 10": the topic readable, the counter (last
+// part) bright and bold. Shown in full on wide screens.
+function HeaderInfo({ info }: { info: string }) {
+  const parts = info.split(" · ");
+  const last = parts.pop();
+  return (
+    <span className="flex max-w-[60vw] items-baseline text-xs font-semibold text-zinc-300 sm:text-sm lg:max-w-[40rem]" title={info}>
+      {parts.length > 0 && (
+        <>
+          <span className="min-w-0 truncate">{parts.join(" · ")}</span>
+          <span className="mx-1.5 shrink-0 text-zinc-600">·</span>
+        </>
+      )}
+      <span className="shrink-0 font-bold whitespace-nowrap text-white tabular-nums">{last}</span>
+    </span>
+  );
+}
+
 // The show's modes as segments: done, current (with its number), still to come.
 function PlanProgress({ plan, current, done }: { plan: Mode[]; current: number; done: boolean }) {
   const at = done ? plan.length : Math.max(current, 0);
@@ -57,11 +144,11 @@ function PlanProgress({ plan, current, done }: { plan: Mode[]; current: number; 
           />
         ))}
       </div>
-      <span className="font-mono text-sm text-muted tabular-nums">
+      <span className="font-mono text-sm text-zinc-300 tabular-nums">
         {done ? "Finale" : `Spiel ${at + 1}/${plan.length}`}
       </span>
     </div>
-      {info && <span className="max-w-[50vw] truncate font-mono text-[11px] tracking-wide text-faint uppercase">{info}</span>}
+      {info && <HeaderInfo info={info} />}
     </div>
   );
 }
@@ -180,6 +267,8 @@ interface ScoreboardProps {
   meId?: string | null;
   title?: string;
   turnId?: string | null;
+  buzzedId?: string | null;
+  rightId?: string | null;
   dimmed?: (p: Player) => boolean;
   tone?: (p: Player) => "good" | "bad" | null;
   note?: (p: Player) => ReactNode;
@@ -191,10 +280,10 @@ interface ScoreboardProps {
 
 // Publishes what the mode says about each player to the cam tiles. The host
 // also gets the full list with the controls in the column on the right.
-export function Scoreboard({ players = [], title, meId, turnId, dimmed, tone, note, tag, score, controls: hostControls, onSelect: hostSelect }: ScoreboardProps) {
+export function Scoreboard({ players = [], title, meId, turnId, buzzedId, rightId, dimmed, tone, note, tag, score, controls: hostControls, onSelect: hostSelect }: ScoreboardProps) {
   const role = useRoomStore((s) => s.role);
   useEffect(() => {
-    useBoardStore.setState({ board: { turnId, dimmed, tone, note, tag, score } });
+    useBoardStore.setState({ board: { turnId, buzzedId, rightId, dimmed, tone, note, tag, score } });
   });
   useEffect(() => () => useBoardStore.setState({ board: null }), []);
   // Everyone sees the list; controls and the host's title only for the host.

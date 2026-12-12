@@ -116,6 +116,7 @@ interface TileProps {
   host?: boolean;
   online?: boolean;
   turn?: boolean;
+  buzzed?: boolean;
   tone?: "good" | "bad" | null;
   dimmed?: boolean;
   tag?: React.ReactNode;
@@ -125,7 +126,7 @@ interface TileProps {
 // Schmobin style: the video fills the tile, only the points top left and the
 // name pill at the bottom (with the mode's tag: lock, check, hearts). The
 // border colour shows turn, right and wrong.
-function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online = true, turn, tone, dimmed, tag, order }: TileProps) {
+function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online = true, turn, buzzed, tone, dimmed, tag, order }: TileProps) {
   const bad = tone === "bad" || dimmed;
   const accent = bad ? "bad" : turn ? "turn" : tone === "good" ? "good" : host ? "host" : "idle";
   const border = {
@@ -146,10 +147,20 @@ function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online =
   return (
     <div
       className={cn(
-        "relative aspect-video w-40 shrink-0 overflow-hidden rounded-xl border-2 bg-zinc-950 transition-colors",
-        "sm:aspect-auto sm:h-full sm:w-auto sm:max-w-[calc(var(--cam-h)*16/9)] sm:min-w-(--tile-min) sm:flex-1",
-        host && "sticky left-0 z-10 shadow-[0.5rem_0_0_0_#000]",
+        "relative aspect-video shrink-0 overflow-hidden rounded-xl border-2 bg-zinc-950",
+        "transition-[width,min-width,max-width,flex-grow,border-color,box-shadow] duration-500 ease-out motion-reduce:transition-none",
+        "sm:aspect-auto sm:h-full sm:w-auto sm:flex-1",
+        // Whoever is up gets a wider tile (TURN_GROW times the others); only
+        // the width changes, so the cam keeps running.
+        turn
+          ? "w-50 sm:max-w-[calc(var(--cam-h)*2.1)] sm:min-w-[calc(var(--tile-min)*var(--turn-grow))] sm:grow-[1.6]"
+          : "w-40 sm:max-w-[calc(var(--cam-h)*16/9)] sm:min-w-(--tile-min)",
+        // The black edge hides tiles scrolling under the pinned host; only while
+        // the row is scrolled, otherwise it would cover the neighbour's buzzer glow.
+        host && "sticky left-0 z-10 group-data-scrolled:shadow-[0.5rem_0_0_0_#000,-0.5rem_0_0_0_#000]",
         border,
+        // Buzzed: red frame pulsing outwards until the host judges.
+        buzzed && "cam-buzz-pulse border-red-600",
       )}
       style={{ order }}
       data-turn={turn || undefined}
@@ -157,6 +168,15 @@ function Tile({ name, avatar, cam, self, camOn, onToggle, points, host, online =
     >
       <Avatar name={name} avatar={avatar} />
       {camOn && <CamFrame src={self ? pushUrl(cam) : viewUrl(cam)} title={`Kamera ${name}`} />}
+      {/* Buzzer (Jeopardy, Bildrätsel): the frame flashes once and a "Buzzer"
+          pill pops in top right. Both mount only while buzzed, so every new
+          buzz plays the animation again; the cam itself is not touched. */}
+      {buzzed && <span className="cam-buzz-flash pointer-events-none absolute inset-0 rounded-[10px]" />}
+      {buzzed && (
+        <span className={cn("cam-buzz-pill headline absolute top-1.5 rounded-full bg-red-600 px-2 py-0.5 text-sm text-white shadow-md", self && onToggle ? "right-10" : "right-1.5")}>
+          Buzzer
+        </span>
+      )}
       {!online && <div className="absolute inset-0 grid place-items-center bg-black/70 font-mono text-xs uppercase tracking-wider text-bad">offline</div>}
 
       {points != null && (
@@ -191,6 +211,7 @@ type TileData = TileProps & { key: string };
 
 // Tiles that fit next to each other before the row scrolls (host included).
 const ROW_TILES = 8;
+const TURN_GROW = 1.6; // width of the current player's tile vs. the others
 
 // Everyone's tile: the host first, then the players in the order they play
 // this round (alphabetically before the first round). The array keeps the
@@ -258,7 +279,9 @@ function useTiles(overlay: boolean): TileData[] | null {
       points: showPoints ? (geo ? geo.score(p) : p.modeScore) : null,
       online: p.connected,
       turn: board?.turnId === p.id,
-      tone: board?.tone?.(p) ?? null,
+      buzzed: !!board?.buzzedId && board.buzzedId === p.id,
+      // Just answered right (Jeopardy): the normal green frame for a moment.
+      tone: board?.rightId === p.id ? "good" : (board?.tone?.(p) ?? null),
       dimmed: board?.dimmed?.(p),
       tag: board?.tag?.(p),
     })),
@@ -280,17 +303,22 @@ export function CamRow({ overlay = false }: { overlay?: boolean }) {
   // so they sit right next to the pinned host tile and the following players
   // come after them.
   useEffect(() => {
-    const row = rowRef.current;
-    const tile = row?.querySelector<HTMLElement>("[data-turn]");
-    if (!row || !tile || row.scrollWidth <= row.clientWidth) return;
-    const host = row.querySelector<HTMLElement>("[data-host]");
-    const box = row.getBoundingClientRect();
-    const t = tile.getBoundingClientRect();
-    const start = host ? host.getBoundingClientRect().right + 8 : box.left;
-    const visible = t.left >= start - 1 && t.right <= box.right + 1;
-    if (visible && !scrolledByHand.current) return;
-    scrolledByHand.current = false;
-    row.scrollBy({ left: t.left - start, behavior: "smooth" });
+    // Measure after the tiles finished growing/shrinking (500 ms width
+    // transition), otherwise the row lands next to the wrong position.
+    const timer = setTimeout(() => {
+      const row = rowRef.current;
+      const tile = row?.querySelector<HTMLElement>("[data-turn]");
+      if (!row || !tile || row.scrollWidth <= row.clientWidth) return;
+      const host = row.querySelector<HTMLElement>("[data-host]");
+      const box = row.getBoundingClientRect();
+      const t = tile.getBoundingClientRect();
+      const start = host ? host.getBoundingClientRect().right + 8 : box.left;
+      const visible = t.left >= start - 1 && t.right <= box.right + 1;
+      if (visible && !scrolledByHand.current) return;
+      scrolledByHand.current = false;
+      row.scrollBy({ left: t.left - start, behavior: "smooth" });
+    }, 520);
+    return () => clearTimeout(timer);
   }, [turnKey, orderKey]);
   const byHand = () => {
     scrolledByHand.current = true;
@@ -303,14 +331,19 @@ export function CamRow({ overlay = false }: { overlay?: boolean }) {
         onWheel={byHand}
         onTouchStart={byHand}
         onPointerDown={byHand}
+        onScroll={(e) => e.currentTarget.toggleAttribute("data-scrolled", e.currentTarget.scrollLeft > 0)}
         className={cn(
-          "relative mx-auto flex gap-2 overflow-x-auto overflow-y-hidden sm:h-(--cam-h) sm:justify-center-safe",
+          // -m-2 p-2: room for the buzzer glow, which the scroll row would clip.
+          "group relative -m-2 flex gap-2 overflow-x-auto overflow-y-hidden p-2 sm:box-content sm:h-(--cam-h) sm:justify-center-safe",
           overlay ? "[scrollbar-width:none]" : "[scrollbar-width:thin] [scrollbar-color:#3f3f46_transparent]",
         )}
         style={
           {
             "--cam-h": "clamp(130px, 23vh, 260px)",
-            "--tile-min": `calc((100cqw - ${ROW_TILES - 1} * 0.5rem) / ${ROW_TILES})`,
+            // With TURN_GROW the current player's tile is wider; the others
+            // shrink so ROW_TILES still fit without scrolling.
+            "--turn-grow": TURN_GROW,
+            "--tile-min": `calc((100cqw - ${ROW_TILES - 1} * 0.5rem) / ${ROW_TILES - 1 + TURN_GROW})`,
           } as React.CSSProperties
         }
       >

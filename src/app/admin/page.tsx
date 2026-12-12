@@ -2,12 +2,12 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, History, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Download, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
 import { Button, Panel, Spinner } from "@/components/ui";
 import { ApiError, api } from "@/lib/adminApi";
 import { cn } from "@/lib/utils";
 import { SCREEN_LABELS } from "@/types/game";
-import { BackupInfo } from "@/types/backup";
+import { BackupList } from "@/components/BackupList";
 import { POOL_MODES, PoolContent, PoolData, PoolEntry, PoolMode, PoolSettings, SONG_STAGES, WWM_MAX_POINTS, WWM_PER_LEVEL, WWM_QUESTIONS } from "@/types/pool";
 import { EMPTY, GeoEditor, HolEditor, JeoEditor, LmsEditor, PicEditor, SongEditor, WwmEditor, contentOf, entryDetail, entryTitle } from "@/components/admin/Editors";
 import { Field, PointsPill, Select, TextArea, TextInput } from "@/components/admin/fields";
@@ -598,95 +598,13 @@ function ImportExport({ onImported }: { onImported: () => Promise<void> }) {
   );
 }
 
-const time = (ms: number) => new Date(ms).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-
-// The live show is saved at the start of every round; only the newest backup
-// is kept. Restoring puts it live again and every open tab rejoins.
+// Every saved point of the last shows; jumping puts one live again and every
+// open tab rejoins.
 function Backup() {
-  const [backup, setBackup] = useState<BackupInfo | null | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setBackup((await api<{ backup: BackupInfo | null }>("backup")).backup);
-    } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : "Laden fehlgeschlagen" });
-    }
-  }, []);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    load();
-  }, [load]);
-
-  const restore = async () => {
-    const text = backup?.isLive
-      ? "Die laufende Show springt auf diesen Stand zurück. Alles danach geht verloren. Fortfahren?"
-      : "Diese Show wird wieder live geschaltet. Läuft gerade eine andere Show, wird sie ersetzt. Fortfahren?";
-    if (!confirm(text)) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      await api("backup/restore", "POST", {});
-      setMessage({ ok: true, text: "Wiederhergestellt. Alle offenen Tabs treten automatisch wieder bei." });
-      await load();
-    } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : "Wiederherstellen fehlgeschlagen" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (backup === undefined && !message) return <Spinner />;
-
   return (
     <Panel className="space-y-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="headline text-2xl">Backup</h2>
-        <Button variant="secondary" size="sm" onClick={load}>
-          <RefreshCw /> Aktualisieren
-        </Button>
-      </div>
-      {!backup ? (
-        <p className="text-sm text-muted">Noch kein Backup. Es wird ab dem ersten Spiel einer Show angelegt.</p>
-      ) : (
-        <>
-          <div className="grid gap-1">
-            <p className="text-lg font-bold">{backup.label}</p>
-            <p className="text-sm text-muted">
-              {backup.game} · gespeichert {time(backup.savedAt)} · Show gestartet {time(backup.startedAt)}
-              {backup.isLive && <span className="ml-2 rounded bg-blue-600 px-1.5 py-0.5 text-xs font-bold text-white">läuft gerade</span>}
-            </p>
-          </div>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-faint">
-                <th className="py-1 font-medium">Spieler</th>
-                <th className="py-1 text-right font-medium">Gesamt</th>
-                <th className="py-1 text-right font-medium">im Spiel</th>
-              </tr>
-            </thead>
-            <tbody>
-              {backup.players.map((p) => (
-                <tr key={p.id} className="border-t border-line">
-                  <td className="py-1.5">{p.name}</td>
-                  <td className="py-1.5 text-right font-mono tabular-nums">{p.total + p.mode}</td>
-                  <td className="py-1.5 text-right font-mono tabular-nums text-muted">{p.mode}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="flex justify-end">
-            <Button onClick={restore} disabled={busy} className="w-full sm:w-auto">
-              <History /> Zurückspringen
-            </Button>
-          </div>
-        </>
-      )}
-      {message && (
-        <p className={cn("rounded-xl border px-3 py-2 text-sm", message.ok ? "border-good/50 text-good" : "border-bad/50 bg-bad-soft text-bad")}>{message.text}</p>
-      )}
+      <h2 className="headline text-2xl">Backup</h2>
+      <BackupList />
     </Panel>
   );
 }

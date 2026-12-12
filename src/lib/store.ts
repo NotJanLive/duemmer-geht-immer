@@ -33,6 +33,8 @@ export const usePlayerId = () => useRoomStore((s) => s.playerId);
 // Modes publish it through <Scoreboard>, the cam tiles show it.
 export interface PlayerBoard {
   turnId?: string | null;
+  buzzedId?: string | null; // who buzzed and answers now: pulsing red frame + "Buzzer" pill on the cam
+  rightId?: string | null; // just answered right: normal green frame for a moment
   dimmed?: (p: Player) => boolean;
   tone?: (p: Player) => 'good' | 'bad' | null;
   note?: (p: Player) => ReactNode; // host list only
